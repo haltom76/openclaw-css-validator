@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
-    "jsdom": "^23.0.0"
+    "jsdom": "^23.0.0",
+    "playwright": "^1.40.0"
   },
   "devDependencies": {},
   "keywords": ["mcp", "css", "validation", "design-specs"],

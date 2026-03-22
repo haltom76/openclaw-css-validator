@@ -99,29 +99,33 @@
 
 ## CSS Spec Validator — MCP Server ✓
 
-**Built:** 2026-03-22
+**Built:** 2026-03-22 | **Repo:** https://github.com/haltom76/openclaw-css-validator
 
-Standalone MCP server for validating rendered HTML CSS against design specs. Two core tools:
+Comprehensive MCP server for design spec validation, DOM inspection, screenshots, and dev server integration. **6 core tools:**
 
-1. **validate-css-specs** — Validate HTML render against spec JSON with property diffs
-2. **compare-elements** — Side-by-side CSS comparison between two renders
+1. **validate-css-specs** — Validate HTML CSS against spec JSON with property-level diffs + tolerance
+2. **compare-elements** — Side-by-side CSS comparison between renders
+3. **extract-dom-info** — Pull DOM structure, computed styles, element metadata
+4. **screenshot-element** — Playwright: capture specific element from live URL
+5. **dev-server-launcher** — Spin up Next.js/dev server and wait for ready signal
+6. **generate-diff-report** — Transform validation results into actionable diff report
 
 **Registration:** `/home/ehaltom/.openclaw/workspace-flynn/config/mcporter.json`
 
-**Features:**
-- Property-by-property validation with detailed violation reports
+**Key Features:**
+- DOM inspection via JSDOM (getComputedStyle extraction)
+- Playwright integration for live-URL screenshots
+- Dev server auto-launch with readiness detection
 - Tolerance support (pixel/color drift)
-- Color parsing (hex, rgb, rgba)
-- Selector matching with element HTML preview
+- Color parsing (hex/rgb/rgba)
+- Diff report generation with recommendations
 
-**Integration:**
-```bash
-mcporter call css-validator.validate-css-specs \
-  --config /home/ehaltom/.openclaw/workspace-flynn/config/mcporter.json \
-  --args '{"html": "...", "spec": {...}}'
-```
-
-**Workflow:** Render component → validate CSS → iterate if violations → report results
+**Workflow:** 
+1. `dev-server-launcher` → get URL
+2. `screenshot-element` → visual capture
+3. `validate-css-specs` → check CSS
+4. `generate-diff-report` → actionable output
+5. Fix → repeat
 
 ---
 

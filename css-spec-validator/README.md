@@ -1,13 +1,25 @@
 # CSS Spec Validator — MCP Server
 
-Validate rendered HTML CSS against design specification JSON. Compare element properties, enforce constraints, and catch visual spec violations.
+Comprehensive design spec validation toolkit. Validate rendered HTML CSS, extract DOM info, screenshot elements, launch dev servers, and generate comparison reports.
 
 ## Features
 
-- **validate-css-specs** — Validate HTML against spec JSON with detailed property-by-property diffs
-- **compare-elements** — Side-by-side CSS comparison between two HTML renders
-- **Tolerance support** — Allow pixel/color drift (e.g., ±2px font size, ±10 color delta)
-- **Color parsing** — Handles hex, rgb, rgba formats
+### Core Tools
+
+1. **validate-css-specs** — Validate HTML CSS against spec JSON with detailed diffs + tolerance
+2. **compare-elements** — Side-by-side CSS comparison between renders
+3. **extract-dom-info** — Pull computed styles, DOM structure, element metadata
+4. **screenshot-element** — Playwright-based screenshots of live URLs
+5. **dev-server-launcher** — Auto-launch Next.js/dev server with readiness detection
+6. **generate-diff-report** — Transform validation results into actionable reports
+
+### Capabilities
+
+- DOM inspection via JSDOM (getComputedStyle extraction)
+- Playwright integration for live page screenshots
+- Tolerance support (pixel/color drift)
+- Color parsing (hex, rgb, rgba)
+- Diff report generation with recommendations
 
 ## Quick Start
 

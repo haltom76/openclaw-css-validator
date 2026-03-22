@@ -7,6 +7,10 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { JSDOM } from "jsdom";
+import { chromium } from "playwright";
+import { spawn } from "child_process";
+import { promises as fs } from "fs";
+import path from "path";
 
 const server = new Server({
   name: "css-spec-validator",
@@ -163,6 +167,205 @@ const colorDistance = (rgb1, rgb2) => {
   return Math.sqrt(dr * dr + dg * dg + db * db);
 };
 
+// Tool: screenshot-element
+// Screenshot a specific element from a URL using Playwright
+const screenshotElement = async (args) => {
+  const { url, selector, outputPath, fullPage = false } = args;
+
+  if (!url || !selector) {
+    throw new Error("Missing required fields: url, selector");
+  }
+
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.goto(url, { waitUntil: "networkidle" });
+
+    const element = await page.locator(selector).first();
+    if (!element) {
+      throw new Error(`Element not found: ${selector}`);
+    }
+
+    const screenshotPath = outputPath || `/tmp/screenshot-${Date.now()}.png`;
+    await element.screenshot({ path: screenshotPath });
+
+    return {
+      success: true,
+      path: screenshotPath,
+      selector,
+      timestamp: new Date().toISOString(),
+    };
+  } finally {
+    await browser.close();
+  }
+};
+
+// Tool: dev-server-launcher
+// Launch a dev server (Next.js or other) and return the URL
+const devServerLauncher = async (args) => {
+  const { 
+    projectPath, 
+    command = "npm run dev", 
+    port = 3000,
+    timeout = 30000 
+  } = args;
+
+  if (!projectPath) {
+    throw new Error("Missing required field: projectPath");
+  }
+
+  return new Promise((resolve, reject) => {
+    const proc = spawn(command, [], {
+      cwd: projectPath,
+      shell: true,
+      stdio: "pipe",
+    });
+
+    let output = "";
+    const timeoutHandle = setTimeout(() => {
+      proc.kill();
+      reject(new Error(`Dev server timeout after ${timeout}ms`));
+    }, timeout);
+
+    proc.stdout.on("data", (data) => {
+      output += data.toString();
+      // Look for common "ready" signals
+      if (
+        output.includes("started server on") ||
+        output.includes("compiled client and server successfully") ||
+        output.includes("Local:") ||
+        output.includes("ready - started server")
+      ) {
+        clearTimeout(timeoutHandle);
+        resolve({
+          success: true,
+          url: `http://localhost:${port}`,
+          pid: proc.pid,
+          message: "Dev server started",
+          timestamp: new Date().toISOString(),
+        });
+      }
+    });
+
+    proc.stderr.on("data", (data) => {
+      output += data.toString();
+    });
+
+    proc.on("error", (err) => {
+      clearTimeout(timeoutHandle);
+      reject(err);
+    });
+  });
+};
+
+// Tool: extract-dom-info
+// Extract DOM structure, computed styles, and element info
+const extractDomInfo = async (args) => {
+  const { html, selectors = [] } = args;
+
+  if (!html) {
+    throw new Error("Missing required field: html");
+  }
+
+  const dom = new JSDOM(html);
+  const doc = dom.window.document;
+
+  const results = {
+    timestamp: new Date().toISOString(),
+    elements: [],
+  };
+
+  const selectorsToCheck = selectors.length > 0 ? selectors : ["*"];
+
+  for (const selector of selectorsToCheck) {
+    const elements = doc.querySelectorAll(selector);
+
+    for (let i = 0; i < elements.length; i++) {
+      const el = elements[i];
+      const computed = dom.window.getComputedStyle(el);
+
+      const info = {
+        index: i,
+        selector,
+        tag: el.tagName,
+        classes: el.className,
+        id: el.id,
+        innerText: el.textContent?.substring(0, 100) || "",
+        computedStyles: {
+          display: computed.display,
+          position: computed.position,
+          width: computed.width,
+          height: computed.height,
+          fontSize: computed.fontSize,
+          fontFamily: computed.fontFamily,
+          color: computed.color,
+          backgroundColor: computed.backgroundColor,
+          padding: computed.padding,
+          margin: computed.margin,
+          border: computed.border,
+        },
+        attributes: {},
+      };
+
+      // Include data attributes
+      for (const attr of el.attributes || []) {
+        if (attr.name.startsWith("data-")) {
+          info.attributes[attr.name] = attr.value;
+        }
+      }
+
+      results.elements.push(info);
+    }
+  }
+
+  return results;
+};
+
+// Tool: generate-diff-report
+// Compare validation results and generate a detailed diff
+const generateDiffReport = async (args) => {
+  const { validationResult, focusViolations = true } = args;
+
+  if (!validationResult) {
+    throw new Error("Missing required field: validationResult");
+  }
+
+  const report = {
+    timestamp: new Date().toISOString(),
+    overview: {
+      total: validationResult.totalChecks,
+      passed: validationResult.passed,
+      failed: validationResult.failed,
+      passRate: validationResult.summary?.passRate || "N/A",
+      status: validationResult.summary?.status || "UNKNOWN",
+    },
+    violations: focusViolations ? validationResult.violations : [],
+    recommendations: [],
+  };
+
+  // Generate recommendations based on violations
+  const violationsByProperty = {};
+  for (const violation of validationResult.violations) {
+    if (violation.property) {
+      if (!violationsByProperty[violation.property]) {
+        violationsByProperty[violation.property] = [];
+      }
+      violationsByProperty[violation.property].push(violation);
+    }
+  }
+
+  for (const [prop, violations] of Object.entries(violationsByProperty)) {
+    report.recommendations.push({
+      property: prop,
+      count: violations.length,
+      suggestion: `Review ${prop} property across ${violations.length} element(s)`,
+      examples: violations.slice(0, 2),
+    });
+  }
+
+  return report;
+};
+
 // Tool: compare-elements
 // Given two HTML strings, compare CSS properties element-by-element
 const compareElements = async (args) => {
@@ -295,6 +498,106 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
           required: ["html1", "html2"],
         },
       },
+      {
+        name: "screenshot-element",
+        description:
+          "Take a screenshot of a specific element from a live URL using Playwright.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            url: {
+              type: "string",
+              description: "Full URL of the page to screenshot",
+            },
+            selector: {
+              type: "string",
+              description: "CSS selector of the element to capture",
+            },
+            outputPath: {
+              type: "string",
+              description: "Optional path to save screenshot. Defaults to /tmp",
+            },
+            fullPage: {
+              type: "boolean",
+              description: "If true, capture entire page instead of just element",
+              default: false,
+            },
+          },
+          required: ["url", "selector"],
+        },
+      },
+      {
+        name: "dev-server-launcher",
+        description:
+          "Launch a dev server (Next.js, etc) and wait for it to be ready. Returns the local URL.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            projectPath: {
+              type: "string",
+              description: "Path to project directory",
+            },
+            command: {
+              type: "string",
+              description: "Command to run (default: npm run dev)",
+              default: "npm run dev",
+            },
+            port: {
+              type: "number",
+              description: "Expected port number (default: 3000)",
+              default: 3000,
+            },
+            timeout: {
+              type: "number",
+              description: "Timeout in milliseconds (default: 30000)",
+              default: 30000,
+            },
+          },
+          required: ["projectPath"],
+        },
+      },
+      {
+        name: "extract-dom-info",
+        description:
+          "Extract DOM structure, computed styles, and element information from HTML.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            html: {
+              type: "string",
+              description: "HTML string to analyze",
+            },
+            selectors: {
+              type: "array",
+              items: { type: "string" },
+              description: "Optional CSS selectors to focus on. If empty, analyzes all elements.",
+              default: [],
+            },
+          },
+          required: ["html"],
+        },
+      },
+      {
+        name: "generate-diff-report",
+        description:
+          "Generate a detailed diff/comparison report from validation results.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            validationResult: {
+              type: "object",
+              description:
+                "Validation result object from validate-css-specs tool",
+            },
+            focusViolations: {
+              type: "boolean",
+              description: "Include violation details in report",
+              default: true,
+            },
+          },
+          required: ["validationResult"],
+        },
+      },
     ],
   };
 });
@@ -304,22 +607,37 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name, arguments: args } = toolRequest;
 
   try {
-    if (name === "validate-css-specs") {
-      const result = await validateCssSpecs(args);
-      return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
-      };
-    } else if (name === "compare-elements") {
-      const result = await compareElements(args);
-      return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
-      };
-    } else {
-      return {
-        content: [{ type: "text", text: `Unknown tool: ${name}` }],
-        isError: true,
-      };
+    let result;
+
+    switch (name) {
+      case "validate-css-specs":
+        result = await validateCssSpecs(args);
+        break;
+      case "compare-elements":
+        result = await compareElements(args);
+        break;
+      case "screenshot-element":
+        result = await screenshotElement(args);
+        break;
+      case "dev-server-launcher":
+        result = await devServerLauncher(args);
+        break;
+      case "extract-dom-info":
+        result = await extractDomInfo(args);
+        break;
+      case "generate-diff-report":
+        result = await generateDiffReport(args);
+        break;
+      default:
+        return {
+          content: [{ type: "text", text: `Unknown tool: ${name}` }],
+          isError: true,
+        };
     }
+
+    return {
+      content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+    };
   } catch (error) {
     return {
       content: [{ type: "text", text: `Error: ${error.message}` }],
