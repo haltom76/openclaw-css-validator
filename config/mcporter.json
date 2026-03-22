@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "css-validator": {
+      "command": "node /home/ehaltom/.openclaw/workspace-flynn/css-spec-validator/server.js"
+    }
+  },
+  "imports": []
+}

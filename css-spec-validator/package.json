@@ -1,0 +1,19 @@
+{
+  "name": "css-spec-validator",
+  "version": "1.0.0",
+  "description": "MCP server for validating rendered CSS against design specs",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "jsdom": "^23.0.0"
+  },
+  "devDependencies": {},
+  "keywords": ["mcp", "css", "validation", "design-specs"],
+  "author": "Flynn",
+  "license": "ISC"
+}
